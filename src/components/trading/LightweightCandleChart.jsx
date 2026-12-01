@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Box, Typography } from '@mui/material';
-import { ColorType, createChart } from 'lightweight-charts';
+import { CandlestickSeries, ColorType, HistogramSeries, createChart } from 'lightweight-charts';
 
 function parseLevel(value) {
   const n = Number(value);
@@ -27,7 +27,7 @@ export default function LightweightCandleChart({ candles, levels, selectedTrade,
       height: 440,
     });
 
-    const candleSeries = chart.addCandlestickSeries({
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22c55e',
       downColor: '#ef4444',
       borderUpColor: '#22c55e',
@@ -37,7 +37,7 @@ export default function LightweightCandleChart({ candles, levels, selectedTrade,
     });
     candleSeries.setData(candles);
 
-    const volumeSeries = chart.addHistogramSeries({
+    const volumeSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: '',
     });
