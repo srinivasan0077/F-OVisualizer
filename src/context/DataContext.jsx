@@ -12,6 +12,13 @@ import {
 
 const DataContext = createContext();
 
+const TRADING_DEFAULTS = {
+  defaultInstrument: 'NIFTY FUT',
+  defaultQuantity: 1,
+  defaultCosts: 0,
+  dailyMaxRisk: 10000,
+};
+
 export function DataProvider({ children }) {
   const [participantData, setParticipantData] = useState([]);
   const [bhavcopyData, setBhavcopyData] = useState([]);
@@ -20,13 +27,18 @@ export function DataProvider({ children }) {
   const [marketContextData, setMarketContextData] = useState([]);
   const [commodityData, setCommodityData] = useState([]);
   const [journalData, setJournalData] = useState([]);
+
+  const [trades, setTrades] = useState([]);
+  const [dailyPlans, setDailyPlans] = useState([]);
+  const [observations, setObservations] = useState([]);
+  const [tradingSettings, setTradingSettings] = useState(TRADING_DEFAULTS);
+
   const [storageReady, setStorageReady] = useState(false);
 
-  // Load persisted data on mount
   useEffect(() => {
     (async () => {
       try {
-        const [pData, bData, dm, wl, mc, cd, jd] = await Promise.all([
+        const [pData, bData, dm, wl, mc, cd, jd, tTrades, tPlans, tObs, tSettings] = await Promise.all([
           loadAllParticipantData(),
           loadAllBhavcopyData(),
           loadSetting('darkMode', true),
@@ -34,6 +46,10 @@ export function DataProvider({ children }) {
           loadAllMarketContext(),
           loadAllCommodityData(),
           loadAllJournalEntries(),
+          loadSetting('tradingOsTrades', []),
+          loadSetting('tradingOsDailyPlans', []),
+          loadSetting('tradingOsObservations', []),
+          loadSetting('tradingOsSettings', TRADING_DEFAULTS),
         ]);
         if (pData.length) setParticipantData(pData);
         if (bData.length) setBhavcopyData(bData);
@@ -42,6 +58,10 @@ export function DataProvider({ children }) {
         if (mc.length) setMarketContextData(mc);
         if (cd.length) setCommodityData(cd);
         if (jd.length) setJournalData(jd);
+        if (tTrades.length) setTrades(tTrades);
+        if (tPlans.length) setDailyPlans(tPlans);
+        if (tObs.length) setObservations(tObs);
+        setTradingSettings({ ...TRADING_DEFAULTS, ...tSettings });
       } catch (e) {
         console.warn('Failed to load persisted data:', e);
       }
@@ -49,7 +69,6 @@ export function DataProvider({ children }) {
     })();
   }, []);
 
-  // Persist darkMode changes
   useEffect(() => {
     if (storageReady) saveSetting('darkMode', darkMode).catch(() => {});
   }, [darkMode, storageReady]);
@@ -96,10 +115,17 @@ export function DataProvider({ children }) {
     setCommodityData([]);
     setMarketContextData([]);
     setJournalData([]);
-    await clearAllData().catch(() => {});
+    setTrades([]);
+    setDailyPlans([]);
+    setObservations([]);
+    await Promise.all([
+      clearAllData().catch(() => {}),
+      saveSetting('tradingOsTrades', []).catch(() => {}),
+      saveSetting('tradingOsDailyPlans', []).catch(() => {}),
+      saveSetting('tradingOsObservations', []).catch(() => {}),
+    ]);
   }, []);
 
-  // Watchlist
   const addToWatchlist = useCallback((symbol) => {
     setWatchlist((prev) => {
       if (prev.includes(symbol)) return prev;
@@ -113,12 +139,10 @@ export function DataProvider({ children }) {
     removeWatchlistDB(symbol).catch(() => {});
   }, []);
 
-  // Commodity Data
   const addCommodityData = useCallback((entry) => {
     setCommodityData((prev) => {
       const idx = prev.findIndex((f) => f.date === entry.date);
       if (idx >= 0) {
-        // Merge futures and options records from both uploads
         const existing = prev[idx];
         const merged = {
           ...existing,
@@ -146,7 +170,6 @@ export function DataProvider({ children }) {
     deleteCommodityData(date).catch(() => {});
   }, []);
 
-  // Market Context
   const addMarketContext = useCallback((entry) => {
     setMarketContextData((prev) => {
       const idx = prev.findIndex((e) => e.date === entry.date);
@@ -165,7 +188,6 @@ export function DataProvider({ children }) {
     deleteMarketContext(date).catch(() => {});
   }, []);
 
-  // Journal
   const addJournalEntry = useCallback((entry) => {
     setJournalData((prev) => {
       const idx = prev.findIndex((e) => e.date === entry.date);
@@ -178,6 +200,86 @@ export function DataProvider({ children }) {
   const removeJournalEntry = useCallback((date) => {
     setJournalData((prev) => prev.filter((e) => e.date !== date));
     deleteJournalEntry(date).catch(() => {});
+  }, []);
+
+  const persistTrades = useCallback((next) => {
+    setTrades(next);
+    saveSetting('tradingOsTrades', next).catch(() => {});
+  }, []);
+  const persistDailyPlans = useCallback((next) => {
+    setDailyPlans(next);
+    saveSetting('tradingOsDailyPlans', next).catch(() => {});
+  }, []);
+  const persistObservations = useCallback((next) => {
+    setObservations(next);
+    saveSetting('tradingOsObservations', next).catch(() => {});
+  }, []);
+  const persistTradingSettings = useCallback((next) => {
+    setTradingSettings(next);
+    saveSetting('tradingOsSettings', next).catch(() => {});
+  }, []);
+
+  const upsertTrade = useCallback((trade) => {
+    const id = trade.id || `tr_${Date.now()}`;
+    setTrades((prev) => {
+      const idx = prev.findIndex((t) => t.id === id);
+      const next = idx >= 0
+        ? prev.map((t) => (t.id === id ? { ...trade, id } : t))
+        : [...prev, { ...trade, id }];
+      saveSetting('tradingOsTrades', next).catch(() => {});
+      return next.sort((a, b) => (a.dateTime || '').localeCompare(b.dateTime || ''));
+    });
+    return id;
+  }, []);
+
+  const deleteTrade = useCallback((id) => {
+    setTrades((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      saveSetting('tradingOsTrades', next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const upsertDailyPlan = useCallback((plan) => {
+    const date = plan.date;
+    if (!date) return;
+    setDailyPlans((prev) => {
+      const idx = prev.findIndex((p) => p.date === date);
+      const next = idx >= 0
+        ? prev.map((p) => (p.date === date ? { ...p, ...plan } : p))
+        : [...prev, plan];
+      saveSetting('tradingOsDailyPlans', next).catch(() => {});
+      return next.sort((a, b) => a.date.localeCompare(b.date));
+    });
+  }, []);
+
+  const deleteDailyPlan = useCallback((date) => {
+    setDailyPlans((prev) => {
+      const next = prev.filter((p) => p.date !== date);
+      saveSetting('tradingOsDailyPlans', next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const upsertObservation = useCallback((entry) => {
+    const id = entry.id || `obs_${Date.now()}`;
+    setObservations((prev) => {
+      const idx = prev.findIndex((o) => o.id === id);
+      const next = idx >= 0
+        ? prev.map((o) => (o.id === id ? { ...entry, id } : o))
+        : [...prev, { ...entry, id }];
+      saveSetting('tradingOsObservations', next).catch(() => {});
+      return next.sort((a, b) => (a.dateTime || '').localeCompare(b.dateTime || ''));
+    });
+    return id;
+  }, []);
+
+  const deleteObservation = useCallback((id) => {
+    setObservations((prev) => {
+      const next = prev.filter((o) => o.id !== id);
+      saveSetting('tradingOsObservations', next).catch(() => {});
+      return next;
+    });
   }, []);
 
   return (
@@ -205,6 +307,20 @@ export function DataProvider({ children }) {
         addJournalEntry,
         removeJournalEntry,
         storageReady,
+        trades,
+        upsertTrade,
+        deleteTrade,
+        dailyPlans,
+        upsertDailyPlan,
+        deleteDailyPlan,
+        observations,
+        upsertObservation,
+        deleteObservation,
+        tradingSettings,
+        setTradingSettings: persistTradingSettings,
+        setTrades: persistTrades,
+        setDailyPlans: persistDailyPlans,
+        setObservations: persistObservations,
       }}
     >
       {children}

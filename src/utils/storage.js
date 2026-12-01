@@ -8,6 +8,19 @@ import {
   TABLES, isSupabaseConfigured,
 } from './supabase';
 
+const LOCAL_PREFIX = 'fno_v1_';
+
+function localSet(key, value) {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(`${LOCAL_PREFIX}${key}`, JSON.stringify(value));
+}
+function localGet(key, defaultValue) {
+  if (typeof localStorage === 'undefined') return defaultValue;
+  const raw = localStorage.getItem(`${LOCAL_PREFIX}${key}`);
+  if (!raw) return defaultValue;
+  try { return JSON.parse(raw); } catch { return defaultValue; }
+}
+
 /* ── Row transformers (for small DB-only tables) ── */
 function toRow(table, entry) {
   switch (table) {
@@ -71,13 +84,18 @@ export const deleteCommodityData = (date) => deleteFileEntry(TABLES.commodity, {
 
 /* ───── Settings ───── */
 export async function saveSetting(key, value) {
+  localSet(`setting_${key}`, value);
   await supaUpsert(TABLES.settings, { key, value });
 }
 export async function loadSetting(key, defaultValue) {
+  const localValue = localGet(`setting_${key}`, undefined);
+  if (localValue !== undefined) return localValue;
   if (!isSupabaseConfigured()) return defaultValue;
   const rows = await supaFetchAll(TABLES.settings);
   const found = rows.find(r => r.key === key);
-  return found ? found.value : defaultValue;
+  const value = found ? found.value : defaultValue;
+  localSet(`setting_${key}`, value);
+  return value;
 }
 
 /* ───── Watchlist ───── */
