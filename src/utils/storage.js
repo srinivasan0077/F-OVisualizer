@@ -4,7 +4,7 @@
 
 import {
   supaUpsert, supaFetchAll, supaDelete, supaClearTable,
-  saveFileEntry, loadAllFileEntries, deleteFileEntry, clearBucket,
+  saveFileEntry, loadAllFileEntries, loadFileEntriesByRange, deleteFileEntry, clearBucket,
   TABLES, isSupabaseConfigured,
 } from './supabase';
 
@@ -60,12 +60,20 @@ export async function loadAllParticipantData() {
   const entries = await loadAllFileEntries(TABLES.participant);
   return entries.sort((a, b) => a.date.localeCompare(b.date));
 }
+export async function loadParticipantDataByRange(startDate, endDate) {
+  const entries = await loadFileEntriesByRange(TABLES.participant, { startDate, endDate });
+  return entries.sort((a, b) => a.date.localeCompare(b.date));
+}
 export const deleteParticipantData = (date) => deleteFileEntry(TABLES.participant, { date });
 
 /* ───── Bhavcopy Data ───── */
 export const saveBhavcopyData = (entry) => saveFileEntry(TABLES.bhavcopy, entry);
 export async function loadAllBhavcopyData() {
   const entries = await loadAllFileEntries(TABLES.bhavcopy);
+  return entries.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
+}
+export async function loadBhavcopyDataByRange(startDate, endDate) {
+  const entries = await loadFileEntriesByRange(TABLES.bhavcopy, { startDate, endDate, types: ['futures', 'options'] });
   return entries.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
 }
 export const deleteBhavcopyData = (date, type) => deleteFileEntry(TABLES.bhavcopy, { date, type });

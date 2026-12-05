@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import {
-  saveParticipantData, loadAllParticipantData, deleteParticipantData,
-  saveBhavcopyData, loadAllBhavcopyData, deleteBhavcopyData,
+  saveParticipantData, loadAllParticipantData, loadParticipantDataByRange, deleteParticipantData,
+  saveBhavcopyData, loadAllBhavcopyData, loadBhavcopyDataByRange, deleteBhavcopyData,
   saveSetting, loadSetting,
   saveWatchlistSymbol, removeWatchlistSymbol as removeWatchlistDB, loadWatchlist,
   saveMarketContext, loadAllMarketContext, deleteMarketContext,
@@ -19,6 +19,24 @@ const TRADING_DEFAULTS = {
   dailyMaxRisk: 10000,
 };
 
+const ANALYTICS_WINDOW_DEFAULT = {
+  mode: '30d',
+  startDate: '',
+  endDate: '',
+};
+
+function isoDaysAgo(days) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+function resolveWindow(windowConfig) {
+  if (windowConfig?.mode === '60d') return { startDate: isoDaysAgo(60), endDate: new Date().toISOString().slice(0, 10) };
+  if (windowConfig?.mode === 'custom') return { startDate: windowConfig.startDate || '', endDate: windowConfig.endDate || '' };
+  return { startDate: isoDaysAgo(30), endDate: new Date().toISOString().slice(0, 10) };
+}
+
 export function DataProvider({ children }) {
   const [participantData, setParticipantData] = useState([]);
   const [bhavcopyData, setBhavcopyData] = useState([]);
@@ -27,6 +45,7 @@ export function DataProvider({ children }) {
   const [marketContextData, setMarketContextData] = useState([]);
   const [commodityData, setCommodityData] = useState([]);
   const [journalData, setJournalData] = useState([]);
+  const [analyticsWindow, setAnalyticsWindow] = useState(ANALYTICS_WINDOW_DEFAULT);
 
   const [trades, setTrades] = useState([]);
   const [dailyPlans, setDailyPlans] = useState([]);
@@ -35,12 +54,26 @@ export function DataProvider({ children }) {
 
   const [storageReady, setStorageReady] = useState(false);
 
+  const loadLargeDataWindow = useCallback(async (windowConfig) => {
+    const { startDate, endDate } = resolveWindow(windowConfig);
+    if (startDate && endDate) {
+      const [pData, bData] = await Promise.all([
+        loadParticipantDataByRange(startDate, endDate),
+        loadBhavcopyDataByRange(startDate, endDate),
+      ]);
+      setParticipantData(pData);
+      setBhavcopyData(bData);
+      return;
+    }
+    const [pData, bData] = await Promise.all([loadAllParticipantData(), loadAllBhavcopyData()]);
+    setParticipantData(pData);
+    setBhavcopyData(bData);
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
-        const [pData, bData, dm, wl, mc, cd, jd, tTrades, tPlans, tObs, tSettings] = await Promise.all([
-          loadAllParticipantData(),
-          loadAllBhavcopyData(),
+        const [dm, wl, mc, cd, jd, tTrades, tPlans, tObs, tSettings, savedWindow] = await Promise.all([
           loadSetting('darkMode', true),
           loadWatchlist(),
           loadAllMarketContext(),
@@ -50,9 +83,11 @@ export function DataProvider({ children }) {
           loadSetting('tradingOsDailyPlans', []),
           loadSetting('tradingOsObservations', []),
           loadSetting('tradingOsSettings', TRADING_DEFAULTS),
+          loadSetting('analyticsDataWindow', ANALYTICS_WINDOW_DEFAULT),
         ]);
-        if (pData.length) setParticipantData(pData);
-        if (bData.length) setBhavcopyData(bData);
+        const normalizedWindow = { ...ANALYTICS_WINDOW_DEFAULT, ...savedWindow };
+        setAnalyticsWindow(normalizedWindow);
+        await loadLargeDataWindow(normalizedWindow);
         setDarkMode(dm);
         setWatchlist(wl);
         if (mc.length) setMarketContextData(mc);
@@ -67,7 +102,7 @@ export function DataProvider({ children }) {
       }
       setStorageReady(true);
     })();
-  }, []);
+  }, [loadLargeDataWindow]);
 
   useEffect(() => {
     if (storageReady) saveSetting('darkMode', darkMode).catch(() => {});
@@ -219,6 +254,13 @@ export function DataProvider({ children }) {
     saveSetting('tradingOsSettings', next).catch(() => {});
   }, []);
 
+  const applyAnalyticsWindow = useCallback(async (nextWindow) => {
+    const normalized = { ...ANALYTICS_WINDOW_DEFAULT, ...nextWindow };
+    setAnalyticsWindow(normalized);
+    await loadLargeDataWindow(normalized);
+    saveSetting('analyticsDataWindow', normalized).catch(() => {});
+  }, [loadLargeDataWindow]);
+
   const upsertTrade = useCallback((trade) => {
     const id = trade.id || `tr_${Date.now()}`;
     setTrades((prev) => {
@@ -318,6 +360,8 @@ export function DataProvider({ children }) {
         deleteObservation,
         tradingSettings,
         setTradingSettings: persistTradingSettings,
+        analyticsWindow,
+        applyAnalyticsWindow,
         setTrades: persistTrades,
         setDailyPlans: persistDailyPlans,
         setObservations: persistObservations,

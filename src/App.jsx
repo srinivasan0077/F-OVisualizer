@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ThemeProvider, CssBaseline } from '@mui/material';
-import { AppBar, Box, IconButton, Tab, Tabs, Toolbar, Typography } from '@mui/material';
+import {
+  AppBar, Box, Button, IconButton, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup, Toolbar, Typography,
+} from '@mui/material';
 import {
   DarkMode, LightMode, Dashboard, MenuBook, Insights, CandlestickChart, Settings,
   Assessment, ShowChart, Compare, Timeline, Science, Star, Map, TipsAndUpdates, Public, OilBarrel, LinearScale, CloudUpload,
@@ -49,11 +51,21 @@ const LEGACY_TABS = [
 ];
 
 export default function App() {
-  const { darkMode, setDarkMode } = useData();
+  const { darkMode, setDarkMode, analyticsWindow, applyAnalyticsWindow } = useData();
   const theme = useMemo(() => createAppTheme(darkMode), [darkMode]);
   const [section, setSection] = useState(0);
   const [tradingTab, setTradingTab] = useState(0);
   const [legacyTab, setLegacyTab] = useState(0);
+  const [windowMode, setWindowMode] = useState(analyticsWindow.mode || '30d');
+  const [customRange, setCustomRange] = useState({
+    startDate: analyticsWindow.startDate || '',
+    endDate: analyticsWindow.endDate || '',
+  });
+
+  useEffect(() => {
+    setWindowMode(analyticsWindow.mode || '30d');
+    setCustomRange({ startDate: analyticsWindow.startDate || '', endDate: analyticsWindow.endDate || '' });
+  }, [analyticsWindow]);
 
   const activeTabs = section === 0 ? TRADING_OS_TABS : LEGACY_TABS;
   const activeTab = section === 0 ? tradingTab : legacyTab;
@@ -89,6 +101,52 @@ export default function App() {
         </AppBar>
 
         <Box sx={{ p: { xs: 1.5, md: 2.5 } }}>
+          {section === 1 && (
+            <Box sx={{
+              mb: 2, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1,
+              display: 'flex', flexWrap: 'wrap', gap: 1.2, alignItems: 'center',
+            }}
+            >
+              <Typography variant="body2" color="text.secondary">Data window:</Typography>
+              <ToggleButtonGroup size="small" exclusive value={windowMode} onChange={(_, v) => v && setWindowMode(v)}>
+                <ToggleButton value="30d">Last 30 days</ToggleButton>
+                <ToggleButton value="60d">Last 60 days</ToggleButton>
+                <ToggleButton value="custom">Custom</ToggleButton>
+              </ToggleButtonGroup>
+              {windowMode === 'custom' && (
+                <>
+                  <TextField
+                    size="small"
+                    type="date"
+                    label="Start"
+                    InputLabelProps={{ shrink: true }}
+                    value={customRange.startDate}
+                    onChange={(e) => setCustomRange((p) => ({ ...p, startDate: e.target.value }))}
+                  />
+                  <TextField
+                    size="small"
+                    type="date"
+                    label="End"
+                    InputLabelProps={{ shrink: true }}
+                    value={customRange.endDate}
+                    onChange={(e) => setCustomRange((p) => ({ ...p, endDate: e.target.value }))}
+                  />
+                </>
+              )}
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => applyAnalyticsWindow({
+                  mode: windowMode,
+                  startDate: customRange.startDate,
+                  endDate: customRange.endDate,
+                })}
+                disabled={windowMode === 'custom' && (!customRange.startDate || !customRange.endDate)}
+              >
+                Load
+              </Button>
+            </Box>
+          )}
           {activeTabs[activeTab].component}
         </Box>
       </Box>

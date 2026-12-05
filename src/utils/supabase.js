@@ -55,6 +55,29 @@ export async function supaFetchAll(table) {
   return allData;
 }
 
+export async function supaFetchRange(table, {
+  startDate,
+  endDate,
+  orderBy = 'date',
+  ascending = true,
+  inFilters = {},
+} = {}) {
+  if (!supabase) return [];
+  let q = supabase.from(table).select('*');
+  if (startDate) q = q.gte('date', startDate);
+  if (endDate) q = q.lte('date', endDate);
+  Object.entries(inFilters).forEach(([key, values]) => {
+    if (Array.isArray(values) && values.length) q = q.in(key, values);
+  });
+  if (orderBy) q = q.order(orderBy, { ascending });
+  const { data, error } = await q;
+  if (error) {
+    console.warn(`Supabase range fetch ${table}:`, error.message);
+    return [];
+  }
+  return data || [];
+}
+
 export async function supaDelete(table, match) {
   if (!supabase) return;
   let q = supabase.from(table).delete();
@@ -151,6 +174,28 @@ export async function loadAllFileEntries(table) {
       const data = await downloadFile(path);
       return data;
     })
+  );
+  return entries.filter(Boolean);
+}
+
+export async function loadFileEntriesByRange(table, {
+  startDate,
+  endDate,
+  types,
+} = {}) {
+  const metas = await supaFetchRange(table, {
+    startDate,
+    endDate,
+    inFilters: types ? { type: types } : {},
+    orderBy: 'date',
+    ascending: true,
+  });
+  if (!metas.length) return [];
+  const entries = await Promise.all(
+    metas.map(async (meta) => {
+      const path = metaToPath(table, meta);
+      return downloadFile(path);
+    }),
   );
   return entries.filter(Boolean);
 }
